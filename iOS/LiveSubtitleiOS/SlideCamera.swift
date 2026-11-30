@@ -1,0 +1,159 @@
+import AVFoundation
+import CoreImage
+import LiveSubtitleCore
+import SwiftUI
+
+/// スライドを撮るカメラ。写真撮影ではなく映像の 1 コマを保存する。
+/// 日本向けの iPhone は写真撮影のシャッター音を消せず、セッション中に鳴らしたくないため。
+final class SlideCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
+    /// スライドの文字が読める範囲で、容量を抑える。
+    private static let jpegQuality = 0.7
+
+    let session = AVCaptureSession()
+    private let queue = DispatchQueue(label: "slide-camera")
+    private let lock = NSLock()
+    private var latestFrame: CVPixelBuffer?
+    private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
+    private var isConfigured = false
+    private let context = CIContext()
+
+    func start() {
+        queue.async { [self] in
+            if !isConfigured { configure() }
+            session.startRunning()
+        }
+    }
+
+    func stop() {
+        queue.async { [self] in session.stopRunning() }
+    }
+
+    /// 端末の向きに合わせて回転した、直近のコマの JPEG。
+    func capture() -> Data? {
+        guard let frame = lock.withLock({ latestFrame }) else { return nil }
+        let angle = rotationCoordinator?.videoRotationAngleForHorizonLevelCapture ?? 90
+        let orientation: CGImagePropertyOrientation = switch Int(angle) {
+        case 90: .right
+        case 180: .down
+        case 270: .left
+        default: .up
+        }
+        let image = CIImage(cvPixelBuffer: frame).oriented(orientation)
+        return context.jpegRepresentation(
+            of: image,
+            colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
+            options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: Self.jpegQuality]
+        )
+    }
+
+    private func configure() {
+        isConfigured = true
+        // 字幕の録音に使っているオーディオセッションをカメラに書き換えさせない。
+        session.automaticallyConfiguresApplicationAudioSession = false
+        session.sessionPreset = .hd1920x1080
+        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
+              let input = try? AVCaptureDeviceInput(device: device),
+              session.canAddInput(input)
+        else { return }
+        session.addInput(input)
+        let output = AVCaptureVideoDataOutput()
+        output.alwaysDiscardsLateVideoFrames = true
+        output.setSampleBufferDelegate(self, queue: queue)
+        guard session.canAddOutput(output) else { return }
+        session.addOutput(output)
+        rotationCoordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        guard let frame = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        lock.withLock { latestFrame = frame }
+    }
+}
+
+struct CameraPreview: UIViewRepresentable {
+    let session: AVCaptureSession
+
+    func makeUIView(context: Context) -> PreviewView {
+        let view = PreviewView()
+        view.previewLayer.session = session
+        view.previewLayer.videoGravity = .resizeAspect
+        return view
+    }
+
+    func updateUIView(_ view: PreviewView, context: Context) {}
+
+    final class PreviewView: UIView {
+        override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+        var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+        private var coordinator: AVCaptureDevice.RotationCoordinator?
+        private var observation: NSKeyValueObservation?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil, coordinator == nil,
+                  let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
+            else { return }
+            let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: previewLayer)
+            self.coordinator = coordinator
+            previewLayer.connection?.videoRotationAngle = coordinator.videoRotationAngleForHorizonLevelPreview
+            observation = coordinator.observe(\.videoRotationAngleForHorizonLevelPreview, options: [.new]) { [weak self] coordinator, _ in
+                DispatchQueue.main.async {
+                    self?.previewLayer.connection?.videoRotationAngle = coordinator.videoRotationAngleForHorizonLevelPreview
+                }
+            }
+        }
+    }
+}
+
+/// スライドを撮る画面。撮っている間も字幕を追えるよう、最新の字幕を重ねて出す。
+struct SlideCameraSheet: View {
+    @ObservedObject var model: SubtitleModel
+    @StateObject private var camera = SlideCamera()
+    @State private var shotCount = 0
+    @State private var flash = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            CameraPreview(session: camera.session).ignoresSafeArea()
+            Color.white.opacity(flash ? 0.6 : 0).ignoresSafeArea().allowsHitTesting(false)
+            VStack {
+                if let line = model.lines.last {
+                    Text(line.japanese ?? line.english)
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.black.opacity(0.6), in: .rect(cornerRadius: 10))
+                        .padding()
+                }
+                Spacer()
+                HStack {
+                    Button("閉じる") { dismiss() }
+                        .foregroundStyle(.white)
+                    Spacer()
+                    Button {
+                        guard let jpeg = camera.capture() else { return }
+                        model.addSlide(jpeg)
+                        shotCount += 1
+                        flash = true
+                        withAnimation(.easeOut(duration: 0.3)) { flash = false }
+                    } label: {
+                        Circle().stroke(.white, lineWidth: 4).frame(width: 72, height: 72)
+                            .overlay(Circle().fill(.white).padding(8))
+                    }
+                    .accessibilityLabel("スライドを撮る")
+                    Spacer()
+                    Text("\(shotCount) 枚")
+                        .foregroundStyle(.white)
+                        .monospacedDigit()
+                }
+                .padding(.horizontal, 24)
+                .padding(.bottom, 24)
+            }
+        }
+        .onAppear { camera.start() }
+        .onDisappear { camera.stop() }
+    }
+}

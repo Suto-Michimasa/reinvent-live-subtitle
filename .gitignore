@@ -1,0 +1,12 @@
+.build/
+build/
+.swiftpm/
+iOS/*.xcodeproj/
+iOS/LiveSubtitleiOS/Info.plist
+iOS/build/
+iOS/build-sim/
+iOS/build-check/
+
+# 個人の予定と関心。作り方は README を参照
+schedule/*.json
+.claude/skills/reinvent-review/profile.md

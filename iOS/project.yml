@@ -1,0 +1,37 @@
+name: LiveSubtitleiOS
+options:
+  deploymentTarget:
+    iOS: "26.0"
+packages:
+  LiveSubtitle:
+    path: ..
+targets:
+  LiveSubtitleiOS:
+    type: application
+    platform: iOS
+    sources: [LiveSubtitleiOS]
+    dependencies:
+      - package: LiveSubtitle
+        product: LiveSubtitleCore
+    info:
+      path: LiveSubtitleiOS/Info.plist
+      properties:
+        CFBundleDisplayName: 字幕
+        CFBundleShortVersionString: "0.1.0"
+        NSMicrophoneUsageDescription: セッションの音声を文字起こしするためにマイクを使います。
+        NSCameraUsageDescription: セッションのスライドを撮って記録に残すためにカメラを使います。
+        # 画面を消しても録音を続けるため。
+        UIBackgroundModes: [audio]
+        # ファイルアプリから記録を取り出して Mac に送るため。
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+    settings:
+      base:
+        # scripts/ios-device.sh が設定する。手で xcodegen を実行するときは環境変数で渡す。
+        PRODUCT_BUNDLE_IDENTIFIER: ${LIVE_SUBTITLE_BUNDLE_ID}
+        DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"

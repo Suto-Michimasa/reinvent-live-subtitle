@@ -1,0 +1,47 @@
+Good morning everyone, and welcome to this session on building event driven architectures with serverless.
+My name is Sarah, and I am a principal solutions architect at AWS.
+Today we are going to talk about three things.
+First, why event driven design matters for modern applications.
+Second, the core building blocks, which are Amazon EventBridge, AWS Lambda, and Amazon SQS.
+And third, some lessons we learned from customers who run these systems at scale.
+Let's start with the problem.
+Many teams begin with a simple request and response model.
+A front end calls an API, the API calls a database, and everything happens synchronously.
+This works well at first, but as the system grows, every service becomes tightly coupled to every other service.
+When one service slows down, the whole chain slows down.
+When one service fails, the failure spreads.
+Event driven architecture changes this.
+Instead of calling each other directly, services publish events that describe what happened.
+For example, an order was placed, or a payment was completed.
+Other services subscribe to the events they care about and react independently.
+The producer does not need to know who is listening.
+This loose coupling lets each team deploy and scale on its own schedule.
+Now let's look at the building blocks.
+Amazon EventBridge is a serverless event bus.
+You define rules that match events by their content and route them to targets.
+A single event can go to many targets, such as a Lambda function, a Step Functions workflow, or another account.
+AWS Lambda runs your code in response to those events, and you only pay for the time your code runs.
+Amazon SQS adds a buffer between producers and consumers.
+If a downstream service is slow or temporarily unavailable, messages wait safely in the queue instead of being lost.
+A common pattern combines all three.
+EventBridge routes the event, SQS absorbs bursts of traffic, and Lambda processes messages in batches.
+Now, what did we learn from customers?
+The first lesson is to design your events carefully.
+Treat the event schema as a public contract.
+Once other teams depend on a field, removing it is a breaking change.
+We recommend using the EventBridge schema registry and versioning your events from day one.
+The second lesson is idempotency.
+In distributed systems, an event can be delivered more than once.
+Your consumers must produce the same result even if they process the same event twice.
+A simple approach is to store a unique event ID in DynamoDB and skip events you have already handled.
+The third lesson is observability.
+When a request flows through ten services asynchronously, debugging becomes much harder.
+Use AWS X-Ray and structured logging with a correlation ID that travels with every event.
+One retail customer reduced their checkout latency by forty percent after moving inventory updates to an asynchronous flow.
+They also cut their incident count in half, because a failure in the recommendation service no longer blocked orders.
+Finally, let me share what's new this year.
+EventBridge now supports larger payloads and lower latency delivery to Lambda.
+And Lambda adds improved scaling for SQS consumers, so your functions can scale up to five times faster during traffic spikes.
+To wrap up, start small.
+Pick one workflow that suffers from tight coupling, publish a single event, and build from there.
+Thank you very much, and enjoy the rest of re:Invent.
