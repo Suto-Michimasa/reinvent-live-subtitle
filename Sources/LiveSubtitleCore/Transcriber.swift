@@ -6,6 +6,8 @@ public enum TranscriptEvent: Sendable {
     case volatile(String)
     /// 確定した結果。`endTime` は入力開始からの秒数。
     case final(String, endTime: TimeInterval)
+    /// 音声の区間を 1 つ処理し終えた。無音の区間でも出すので、これが途絶えたら文字起こしが止まっている。
+    case progress
 }
 
 /// WhisperKit を読み込んで使い回す。読み込みに数秒かかるため。選ばれたモデルが変わったときだけ読み込み直す。
@@ -13,6 +15,11 @@ actor WhisperEngine {
     static let shared = WhisperEngine()
 
     private var loading: (name: String, task: Task<WhisperKit, Error>)?
+
+    /// 次の load() で読み込み直させる。
+    func reset() {
+        loading = nil
+    }
 
     func load() async throws -> WhisperKit {
         let name = WhisperModel.selectedName
@@ -60,6 +67,12 @@ public final class Transcriber: @unchecked Sendable {
     /// 出発前にモデルをダウンロードしておくために使う。
     public static func prepare() async throws {
         _ = try await WhisperEngine.shared.load()
+    }
+
+    /// iPhone で長く裏に回っていると、戻ったあとに文字起こしが進まなくなることがあったため、読み込み直せるようにする。
+    public static func reload() async throws {
+        await WhisperEngine.shared.reset()
+        try await prepare()
     }
 
     /// ストリーミングせず、ファイル全体を処理してから結果を返す。
@@ -163,6 +176,7 @@ public final class Transcriber: @unchecked Sendable {
                 continue
             }
             processedCount = window.count
+            defer { continuation.yield(.progress) }
 
             let forceConfirm = snapshot.isFinished || window.count >= Self.maxWindowSamples
             if Self.isSilent(window) {

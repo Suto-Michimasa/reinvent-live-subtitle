@@ -25,11 +25,13 @@ public struct SavedSession: Identifiable, Sendable {
     public static func loadAll(in root: URL = SessionRecord.rootDirectory) -> [SavedSession] {
         let folders = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
         return folders
-            .compactMap { folder in
-                guard let text = try? String(contentsOf: folder.appending(path: "transcript.md"), encoding: .utf8) else { return nil }
-                return parse(text, directory: folder)
-            }
+            .compactMap(load(from:))
             .sorted { $0.directory.lastPathComponent > $1.directory.lastPathComponent }
+    }
+
+    public static func load(from directory: URL) -> SavedSession? {
+        guard let text = try? String(contentsOf: directory.appending(path: "transcript.md"), encoding: .utf8) else { return nil }
+        return parse(text, directory: directory)
     }
 
     static func parse(_ text: String, directory: URL) -> SavedSession {

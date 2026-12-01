@@ -46,17 +46,22 @@ public struct SubtitleList: View {
                         .id(line.id)
                     }
                     if !model.volatileText.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
-                            if !model.volatileJapanese.isEmpty {
-                                Text(model.volatileJapanese)
-                                    .font(.system(size: japaneseSize, weight: .semibold))
-                                    .foregroundStyle(.white.opacity(0.6))
+                        HStack(alignment: .top, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                if !model.volatileJapanese.isEmpty {
+                                    Text(model.volatileJapanese)
+                                        .font(.system(size: japaneseSize, weight: .semibold))
+                                        .foregroundStyle(.white.opacity(0.6))
+                                }
+                                Text(model.volatileText)
+                                    .font(.system(size: englishSize))
+                                    .foregroundStyle(.white.opacity(0.45))
+                                    .italic()
                             }
-                            Text(model.volatileText)
-                                .font(.system(size: englishSize))
-                                .foregroundStyle(.white.opacity(0.45))
-                                .italic()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            CopyButton(text: model.volatileText)
                         }
+                        .padding(.leading, 10)
                         .id("volatile")
                     }
                 }

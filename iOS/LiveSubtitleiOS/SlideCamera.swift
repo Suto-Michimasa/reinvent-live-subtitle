@@ -107,9 +107,18 @@ struct CameraPreview: UIViewRepresentable {
 
 /// スライドを撮る画面。撮っている間も字幕を追えるよう、最新の字幕を重ねて出す。
 struct SlideCameraSheet: View {
+    private static let toastDuration: Duration = .seconds(2)
+    private static let thumbnailSize: CGFloat = 56
+
+    private enum ShotResult: Equatable {
+        case saved(TimeInterval)
+        case failed
+    }
+
     @ObservedObject var model: SubtitleModel
     @StateObject private var camera = SlideCamera()
-    @State private var shotCount = 0
+    @State private var lastShot: UIImage?
+    @State private var result: ShotResult?
     @State private var flash = false
     @Environment(\.dismiss) private var dismiss
 
@@ -129,31 +138,89 @@ struct SlideCameraSheet: View {
                         .padding()
                 }
                 Spacer()
+                if let result {
+                    toast(for: result)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
                 HStack {
-                    Button("閉じる") { dismiss() }
+                    Button("完了") { dismiss() }
+                        .font(.headline)
                         .foregroundStyle(.white)
+                        .frame(width: Self.thumbnailSize)
                     Spacer()
-                    Button {
-                        guard let jpeg = camera.capture() else { return }
-                        model.addSlide(jpeg)
-                        shotCount += 1
-                        flash = true
-                        withAnimation(.easeOut(duration: 0.3)) { flash = false }
-                    } label: {
+                    Button(action: shoot) {
                         Circle().stroke(.white, lineWidth: 4).frame(width: 72, height: 72)
                             .overlay(Circle().fill(.white).padding(8))
                     }
                     .accessibilityLabel("スライドを撮る")
                     Spacer()
-                    Text("\(shotCount) 枚")
-                        .foregroundStyle(.white)
-                        .monospacedDigit()
+                    thumbnail
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 24)
             }
         }
+        .animation(.easeOut(duration: 0.25), value: result)
         .onAppear { camera.start() }
         .onDisappear { camera.stop() }
+    }
+
+    private var thumbnail: some View {
+        ZStack(alignment: .topTrailing) {
+            if let lastShot {
+                Image(uiImage: lastShot)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: Self.thumbnailSize, height: Self.thumbnailSize)
+                    .clipShape(.rect(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(.white, lineWidth: 2))
+                Text("\(model.slideCount)")
+                    .font(.caption2.bold().monospacedDigit())
+                    .padding(.horizontal, 6)
+                    .background(.yellow, in: .capsule)
+                    .foregroundStyle(.black)
+                    .offset(x: 6, y: -6)
+            } else {
+                Color.clear.frame(width: Self.thumbnailSize, height: Self.thumbnailSize)
+            }
+        }
+    }
+
+    private func toast(for result: ShotResult) -> some View {
+        let (text, icon, color): (String, String, Color) = switch result {
+        case .saved(let time):
+            ("保存しました（\(Duration.seconds(time).formatted(.time(pattern: .hourMinuteSecond)))）", "checkmark.circle.fill", .green)
+        case .failed:
+            ("撮れませんでした。もう一度押してください", "exclamationmark.triangle.fill", .red)
+        }
+        return Label(text, systemImage: icon)
+            .font(.callout.bold())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(color.opacity(0.85), in: .capsule)
+            .padding(.bottom, 12)
+    }
+
+    private func shoot() {
+        let feedback = UINotificationFeedbackGenerator()
+        guard let jpeg = camera.capture(), let time = model.addSlide(jpeg) else {
+            feedback.notificationOccurred(.error)
+            show(.failed)
+            return
+        }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        lastShot = UIImage(data: jpeg)
+        flash = true
+        withAnimation(.easeOut(duration: 0.3)) { flash = false }
+        show(.saved(time))
+    }
+
+    private func show(_ newResult: ShotResult) {
+        result = newResult
+        Task {
+            try? await Task.sleep(for: Self.toastDuration)
+            if result == newResult { result = nil }
+        }
     }
 }
