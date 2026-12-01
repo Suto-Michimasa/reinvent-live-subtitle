@@ -1,9 +1,4 @@
 import SwiftUI
-#if os(iOS)
-import UIKit
-#else
-import AppKit
-#endif
 
 /// 英語の原文をコピーする。押したことが分かるよう、少しの間チェックマークに変える。
 public struct CopyButton: View {
@@ -18,12 +13,7 @@ public struct CopyButton: View {
 
     public var body: some View {
         Button {
-            #if os(iOS)
-            UIPasteboard.general.string = text
-            #else
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-            #endif
+            Pasteboard.copy(text)
             didCopy = true
             Task {
                 try? await Task.sleep(for: Self.feedbackDuration)

@@ -1,6 +1,6 @@
+#if os(iOS)
 import AVFoundation
 import CoreImage
-import LiveSubtitleCore
 import SwiftUI
 
 /// スライドを撮るカメラ。写真撮影ではなく映像の 1 コマを保存する。
@@ -110,15 +110,10 @@ struct SlideCameraSheet: View {
     private static let toastDuration: Duration = .seconds(2)
     private static let thumbnailSize: CGFloat = 56
 
-    private enum ShotResult: Equatable {
-        case saved(TimeInterval)
-        case failed
-    }
-
     @ObservedObject var model: SubtitleModel
     @StateObject private var camera = SlideCamera()
     @State private var lastShot: UIImage?
-    @State private var result: ShotResult?
+    @State private var result: SlideToast?
     @State private var flash = false
     @Environment(\.dismiss) private var dismiss
 
@@ -139,7 +134,8 @@ struct SlideCameraSheet: View {
                 }
                 Spacer()
                 if let result {
-                    toast(for: result)
+                    result.label
+                        .padding(.bottom, 12)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
                 HStack {
@@ -186,37 +182,20 @@ struct SlideCameraSheet: View {
         }
     }
 
-    private func toast(for result: ShotResult) -> some View {
-        let (text, icon, color): (String, String, Color) = switch result {
-        case .saved(let time):
-            ("保存しました（\(Duration.seconds(time).formatted(.time(pattern: .hourMinuteSecond)))）", "checkmark.circle.fill", .green)
-        case .failed:
-            ("撮れませんでした。もう一度押してください", "exclamationmark.triangle.fill", .red)
-        }
-        return Label(text, systemImage: icon)
-            .font(.callout.bold())
-            .foregroundStyle(.white)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(color.opacity(0.85), in: .capsule)
-            .padding(.bottom, 12)
-    }
-
     private func shoot() {
-        let feedback = UINotificationFeedbackGenerator()
         guard let jpeg = camera.capture(), let time = model.addSlide(jpeg) else {
-            feedback.notificationOccurred(.error)
+            Haptics.error()
             show(.failed)
             return
         }
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        Haptics.tap()
         lastShot = UIImage(data: jpeg)
         flash = true
         withAnimation(.easeOut(duration: 0.3)) { flash = false }
         show(.saved(time))
     }
 
-    private func show(_ newResult: ShotResult) {
+    private func show(_ newResult: SlideToast) {
         result = newResult
         Task {
             try? await Task.sleep(for: Self.toastDuration)
@@ -224,3 +203,4 @@ struct SlideCameraSheet: View {
         }
     }
 }
+#endif

@@ -1,6 +1,8 @@
 import AVFoundation
-import LiveSubtitleCore
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 /// 保存したセッションの一覧。
 struct HistoryView: View {
@@ -15,6 +17,7 @@ struct HistoryView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(session.heading).font(.headline).lineLimit(2)
                     HStack {
+                        if isFromIPhone(session) { Label("iPhone", systemImage: "iphone") }
                         if let started = session.startedLabel { Text(started) }
                         Text("\(lineCount(session)) 行")
                         if !session.bookmarkedEnglish.isEmpty {
@@ -31,6 +34,9 @@ struct HistoryView: View {
             .swipeActions {
                 Button("削除", systemImage: "trash", role: .destructive) { deleting = session }
             }
+            .contextMenu {
+                Button("削除", systemImage: "trash", role: .destructive) { deleting = session }
+            }
         }
         // 録音とスライドも一緒に消え、元に戻せないため、確認してから消す。
         .confirmationDialog(
@@ -41,7 +47,7 @@ struct HistoryView: View {
         ) { session in
             Button("字幕、録音、スライドを削除", role: .destructive) {
                 try? FileManager.default.removeItem(at: session.directory)
-                sessions = SavedSession.loadAll()
+                sessions = Self.loadSessions()
             }
         } message: { session in
             Text(session.heading)
@@ -52,8 +58,28 @@ struct HistoryView: View {
             }
         }
         .navigationTitle("記録")
-        .task { sessions = SavedSession.loadAll() }
-        .refreshable { sessions = SavedSession.loadAll() }
+        .task { sessions = Self.loadSessions() }
+        .refreshable { sessions = Self.loadSessions() }
+    }
+
+    /// Mac では、scripts/pull-ios.sh で取り込んだ iPhone の記録も一緒に見せる。
+    private static var iPhoneDirectory: URL { SessionRecord.rootDirectory.appending(path: "iPhone") }
+
+    private static func loadSessions() -> [SavedSession] {
+        #if os(macOS)
+        (SavedSession.loadAll() + SavedSession.loadAll(in: iPhoneDirectory))
+            .sorted { $0.directory.lastPathComponent > $1.directory.lastPathComponent }
+        #else
+        SavedSession.loadAll()
+        #endif
+    }
+
+    private func isFromIPhone(_ session: SavedSession) -> Bool {
+        #if os(macOS)
+        session.directory.deletingLastPathComponent().standardizedFileURL == Self.iPhoneDirectory.standardizedFileURL
+        #else
+        false
+        #endif
     }
 
     private func lineCount(_ session: SavedSession) -> Int {
@@ -79,13 +105,20 @@ struct SavedSessionView: View {
         }
         .listStyle(.plain)
         .navigationTitle(session.heading)
+        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        #endif
         .toolbar {
             Toggle(isOn: $onlyBookmarks) { Image(systemName: onlyBookmarks ? "star.fill" : "star") }
                 .toggleStyle(.button)
                 .tint(.yellow)
                 .accessibilityLabel("ブックマークだけ表示")
             ShareLink(item: session.directory.appending(path: "transcript.md"))
+            #if os(macOS)
+            Button("Finder で表示", systemImage: "folder") {
+                NSWorkspace.shared.activateFileViewerSelecting([session.directory.appending(path: "transcript.md")])
+            }
+            #endif
         }
         .safeAreaInset(edge: .bottom) {
             if session.audioURL != nil { playerBar }
@@ -123,7 +156,7 @@ struct SavedSessionView: View {
         case .slide(let time, let path):
             HStack(alignment: .top, spacing: 8) {
                 timeButton(time)
-                if let image = UIImage(contentsOfFile: session.directory.appending(path: path).path) {
+                if let image = PlatformImage.load(contentsOf: session.directory.appending(path: path)) {
                     Image(uiImage: image).resizable().scaledToFit().clipShape(.rect(cornerRadius: 8))
                 }
             }
@@ -194,9 +227,11 @@ final class RecordingPlayer: ObservableObject {
 
     func play(from time: TimeInterval) {
         guard let player else { return }
+        #if os(iOS)
         // 聞き取り中は録音用の設定になっているので、再生のたびに切り替える。
         try? AVAudioSession.sharedInstance().setCategory(.playback)
         try? AVAudioSession.sharedInstance().setActive(true)
+        #endif
         player.currentTime = time
         player.play()
         isPlaying = true
