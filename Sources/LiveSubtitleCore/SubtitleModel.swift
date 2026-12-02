@@ -44,6 +44,9 @@ public final class SubtitleModel: ObservableObject {
     @Published public private(set) var status = "停止中"
     /// re:Invent のセッション ID など。記録のフォルダ名と見出しに使う。
     @Published public var sessionCode = ""
+    /// 予定にない名前で区切りながら記録するとき、同じ名前を打ち直さずに選び直せるようにする。
+    @Published public private(set) var previousSessionCode = UserDefaults.standard.string(forKey: previousSessionCodeKey)
+    private static let previousSessionCodeKey = "previousSessionCode"
     @Published public private(set) var schedule: [ScheduledSession] = []
     /// 予定にある ID なら、そのセッション名。手で入れた ID でも予定から引く。
     public var sessionName: String? { schedule.first { $0.code == sessionCode }?.title }
@@ -291,6 +294,10 @@ public final class SubtitleModel: ObservableObject {
             isStopping = false
             isStalled = false
             isRunning = false
+            if !sessionCode.isEmpty {
+                previousSessionCode = sessionCode
+                UserDefaults.standard.set(sessionCode, forKey: Self.previousSessionCodeKey)
+            }
             // 次のセッションを予定から選び直せるようにする。
             sessionCode = ""
             refreshSchedule()

@@ -86,6 +86,8 @@ public struct RootView: View {
 
     private func startRehearsalFromLaunchArgument() {
         guard let rehearsalPath else { return }
+        // 指定しないと、予定から今のセッションが選ばれ、リハーサルの記録が実際のセッションと紛れる。
+        if let code = UserDefaults.standard.string(forKey: "sessionCode") { model.sessionCode = code }
         model.isSummaryEnabled = !UserDefaults.standard.bool(forKey: "noSummary")
         model.startRehearsal(URL.documentsDirectory.appending(path: rehearsalPath))
     }
@@ -108,6 +110,15 @@ struct StartView: View {
                         .autocorrectionDisabled()
                     if let name = model.sessionName {
                         Text(name).font(.callout).foregroundStyle(.secondary)
+                    }
+                    if let previous = model.previousSessionCode, previous != model.sessionCode {
+                        Button {
+                            model.sessionCode = previous
+                        } label: {
+                            Label("前回と同じ: \(previous)", systemImage: "arrow.uturn.backward")
+                                .font(.callout)
+                                .lineLimit(1)
+                        }
                     }
                     Button {
                         model.startMicrophone()
